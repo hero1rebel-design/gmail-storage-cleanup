@@ -1,0 +1,50 @@
+// Gmail Storage Cleanup - by Eric Chapman
+// Step 1: run dryRun() to preview. Nothing is deleted.
+// Step 2: run liveCleanup() to move matches to Trash (recoverable for 30 days).
+// Step 3: run setupWeeklySchedule() to run liveCleanup automatically every week.
+
+const SEARCHES = [
+  'category:promotions older_than:6m',
+  'category:social older_than:6m',
+  'larger:10M older_than:1y',
+];
+
+const PROTECT = ' -is:starred -is:important'; // never touch starred or important mail
+const BATCH = 100;           // Gmail trashes up to 100 at a time
+const MAX_PER_SEARCH = 500;  // per run, keeps it under Google's time limits
+
+function dryRun() {
+  let total = 0;
+  SEARCHES.forEach(q => {
+    const threads = GmailApp.search(q + PROTECT, 0, MAX_PER_SEARCH);
+    total += threads.length;
+    Logger.log('Search: ' + q);
+    Logger.log('  Would trash ' + threads.length +
+      (threads.length === MAX_PER_SEARCH ? '+ (limit reached)' : '') + ' conversations');
+    threads.slice(0, 5).forEach(t =>
+      Logger.log('    e.g. ' + t.getLastMessageDate().toDateString() + ' | ' + t.getFirstMessageSubject()));
+  });
+  Logger.log('DRY RUN TOTAL: ' + total + ' conversations. Nothing was deleted.');
+}
+
+function liveCleanup() {
+  let total = 0;
+  SEARCHES.forEach(q => {
+    const threads = GmailApp.search(q + PROTECT, 0, MAX_PER_SEARCH);
+    for (let i = 0; i < threads.length; i += BATCH) {
+      GmailApp.moveThreadsToTrash(threads.slice(i, i + BATCH));
+    }
+    total += threads.length;
+    Logger.log('Trashed ' + threads.length + ' from: ' + q);
+  });
+  Logger.log('LIVE TOTAL: ' + total + ' conversations moved to Trash (recoverable for 30 days).');
+}
+
+function setupWeeklySchedule() {
+  ScriptApp.getProjectTriggers()
+    .filter(t => t.getHandlerFunction() === 'liveCleanup')
+    .forEach(t => ScriptApp.deleteTrigger(t));
+  ScriptApp.newTrigger('liveCleanup').timeBased()
+    .everyWeeks(1).onWeekDay(ScriptApp.WeekDay.SUNDAY).atHour(3).create();
+  Logger.log('Weekly cleanup scheduled for Sundays around 3 AM.');
+}
